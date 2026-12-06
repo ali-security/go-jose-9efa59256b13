@@ -119,12 +119,31 @@ func TestCompactParseJWS(t *testing.T) {
 		"////.eyJhbGciOiJYWVoifQ.c2lnbmF0dXJl",
 		// Invalid header
 		"cGF5bG9hZA.cGF5bG9hZA.c2lnbmF0dXJl",
+		// Too many parts
+		"eyJhbGciOiJYWVoifQ.cGF5bG9hZA.c2lnbmF0dXJl.....................................................",
+		"eyJhbGciOiJYWVoifQ.cGF5bG9hZA.c2lnbmF0dXJl.cGF5bG9hZA.cGF5bG9hZA.cGF5bG9hZA....................",
 	}
 
 	for i := range failures {
 		_, err = ParseSigned(failures[i])
 		if err == nil {
 			t.Error("Able to parse invalid message")
+		}
+	}
+}
+
+func TestCompactParseJWSManySeparators(t *testing.T) {
+	// A message with many separators must be rejected without allocating
+	// memory proportional to the number of separators.
+	msg := "eyJhbGciOiJYWVoifQ.cGF5bG9hZA.c2lnbmF0dXJl" + strings.Repeat(".", 1<<20)
+	for _, payload := range [][]byte{nil, []byte("payload")} {
+		allocated := allocatedBytes(func() {
+			if _, err := parseSignedCompact(msg, payload); err == nil {
+				t.Error("Able to parse invalid message")
+			}
+		})
+		if allocated >= uint64(len(msg)) {
+			t.Errorf("parsing a %d byte message allocated %d bytes", len(msg), allocated)
 		}
 	}
 }
