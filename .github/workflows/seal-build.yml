@@ -1,0 +1,72 @@
+name: seal-build
+
+# Build-and-pack only: the test suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODULE: github.com/go-jose/go-jose
+      VERSION: v2.6.2+incompatible
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+          cache: false
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: modzip-golang.org-x-mod-v0.14.0
+
+      - name: Copy the module tree without this workflow
+        run: |
+          mkdir -p "$RUNNER_TEMP/src"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/src"
+          rm -f "$RUNNER_TEMP/src/.github/workflows/seal-build.yml"
+          find "$RUNNER_TEMP/src/.github" -depth -type d -empty -delete
+          ls -la "$RUNNER_TEMP/src"
+
+      - name: Pack the module zip with golang.org/x/mod/zip.CreateFromDir
+        run: |
+          mkdir -p "$RUNNER_TEMP/modzip" "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/modzip"
+          cat > main.go <<'GO'
+          package main
+
+          import (
+          	"log"
+          	"os"
+
+          	"golang.org/x/mod/module"
+          	"golang.org/x/mod/zip"
+          )
+
+          func main() {
+          	m := module.Version{Path: os.Args[1], Version: os.Args[2]}
+          	f, err := os.Create(os.Args[4])
+          	if err != nil {
+          		log.Fatal(err)
+          	}
+          	defer f.Close()
+          	if err := zip.CreateFromDir(f, m, os.Args[3]); err != nil {
+          		log.Fatal(err)
+          	}
+          	log.Printf("created module zip: %s", os.Args[4])
+          }
+          GO
+          go mod init modzip
+          go get golang.org/x/mod@v0.14.0
+          go run . "$MODULE" "$VERSION" "$RUNNER_TEMP/src" "$RUNNER_TEMP/out/$VERSION.zip"
+          unzip -l "$RUNNER_TEMP/out/$VERSION.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-module-zip
+          path: ${{ runner.temp }}/out/*.zip
+          if-no-files-found: error

@@ -304,7 +304,10 @@ func TestInvalidPaddingOpen(t *testing.T) {
 	io.ReadFull(rand.Reader, key)
 	io.ReadFull(rand.Reader, nonce)
 
-	block, _ := aes.NewCipher(key)
+	// Encrypt with the CBC half of the key (NewCBCHMAC uses key[len/2:]), so
+	// Open decrypts back to the 0xFF-padded plaintext instead of random bytes
+	// that carry valid padding about 1 time in 256.
+	block, _ := aes.NewCipher(key[len(key)/2:])
 	cbc := cipher.NewCBCEncrypter(block, nonce)
 	buffer := append([]byte{}, plaintext...)
 	cbc.CryptBlocks(buffer, buffer)
